@@ -209,7 +209,7 @@ export default function SuperAdminDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 bg-[#090D16] border border-[#D4AF37]/40 rounded-lg px-3 py-1.5 text-xs">
+          <div className="flex items-center gap-2 bg-[#090D16] border border-[#D4AF37]/40 hover:border-[#D4AF37] transition-colors rounded-lg px-3 py-1.5 text-xs">
             <Calendar className="w-3.5 h-3.5 text-[#D4AF37]" />
             <span className="text-slate-400 hidden sm:inline">Periode Bulan:</span>
             <input
@@ -218,7 +218,8 @@ export default function SuperAdminDashboard() {
               onChange={(e) => {
                 if (e.target.value) setSelectedMonth(e.target.value);
               }}
-              className="bg-transparent text-[#E5C365] font-bold focus:outline-none cursor-pointer"
+              style={{ colorScheme: "dark" }}
+              className="bg-transparent text-[#E5C365] font-bold focus:outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
             />
           </div>
           <Link href="/superadmin/reports">
