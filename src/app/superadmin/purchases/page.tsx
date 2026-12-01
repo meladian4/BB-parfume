@@ -205,9 +205,15 @@ export default function SuperAdminPurchasesPage() {
     e.preventDefault();
     if (!selectedPurchaseToApprove) return;
 
-    const invalidItem = editableItems.find((it) => !it.quantity || it.quantity <= 0);
-    if (invalidItem) {
-      alert(`Kuantitas belanja untuk "${invalidItem.product_name}" harus minimal 1.`);
+    const negativeItem = editableItems.find((it) => Number(it.quantity) < 0 || isNaN(Number(it.quantity)));
+    if (negativeItem) {
+      alert(`Kuantitas belanja untuk "${negativeItem.product_name}" tidak boleh negatif.`);
+      return;
+    }
+
+    const activeItems = editableItems.filter((it) => Number(it.quantity) > 0);
+    if (activeItems.length === 0) {
+      alert('Minimal harus ada 1 barang dengan kuantitas lebih dari 0. Jika semua dibatalkan, gunakan tombol Tolak.');
       return;
     }
 
@@ -239,7 +245,7 @@ export default function SuperAdminPurchasesPage() {
 
       setIsApproveModalOpen(false);
       setToastMessage(
-        `Sukses! Permintaan ${selectedPurchaseToApprove.po_number} disetujui & ${editableItems.length} item langsung masuk ke stok Gudang Pusat sesuai realisasi belanja.`
+        `Sukses! Permintaan ${selectedPurchaseToApprove.po_number} disetujui & ${activeItems.length} item (${editableItems.length - activeItems.length} item diset 0) masuk ke stok Gudang Pusat.`
       );
       setTimeout(() => setToastMessage(null), 5000);
       window.dispatchEvent(new Event('bb-notifications-refresh'));

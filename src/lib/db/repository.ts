@@ -1935,7 +1935,7 @@ export const repository = {
       if (actualItems) {
         const found = actualItems.find((a) => a.product_id === item.product_id);
         if (found) {
-          if (typeof found.quantity === 'number' && found.quantity > 0) {
+          if (typeof found.quantity === 'number' && found.quantity >= 0) {
             item.quantity = Math.round(found.quantity);
           }
           if (typeof found.unit_cost === 'number' && found.unit_cost >= 0) {
@@ -1946,16 +1946,18 @@ export const repository = {
       }
       newTotalAmount += item.subtotal;
 
-      await this.recordStockMovement({
-        store_id: po.destination_store_id,
-        product_id: item.product_id,
-        movement_type: 'PURCHASE_RECEIPT',
-        quantity_delta: item.quantity,
-        cost_per_unit: item.unit_cost,
-        reference_id: po.po_number,
-        notes: `Penerimaan PO Supplier (${po.po_number})`,
-        created_by: receivedBy || null,
-      });
+      if (item.quantity > 0) {
+        await this.recordStockMovement({
+          store_id: po.destination_store_id,
+          product_id: item.product_id,
+          movement_type: 'PURCHASE_RECEIPT',
+          quantity_delta: item.quantity,
+          cost_per_unit: item.unit_cost,
+          reference_id: po.po_number,
+          notes: `Penerimaan PO Supplier (${po.po_number})`,
+          created_by: receivedBy || null,
+        });
+      }
     }
 
     po.total_amount = newTotalAmount;
@@ -2020,7 +2022,7 @@ export const repository = {
       if (actualItems) {
         const found = actualItems.find((a) => a.product_id === item.product_id);
         if (found) {
-          if (typeof found.quantity === 'number' && found.quantity > 0) {
+          if (typeof found.quantity === 'number' && found.quantity >= 0) {
             item.quantity = Math.round(found.quantity);
           }
           if (typeof found.unit_cost === 'number' && found.unit_cost >= 0) {
@@ -2031,17 +2033,19 @@ export const repository = {
       }
       newTotalAmount += item.subtotal;
 
-      // Update stok gudang pusat/tujuan langsung secara atomik
-      await this.recordStockMovement({
-        store_id: po.destination_store_id,
-        product_id: item.product_id,
-        movement_type: 'PURCHASE_RECEIPT',
-        quantity_delta: item.quantity,
-        cost_per_unit: item.unit_cost,
-        reference_id: po.po_number,
-        notes: `Belanja Langsung Masuk Stok (${po.po_number}) oleh ${operator || 'Super Admin'}`,
-        created_by: operator || 'Super Admin Kendal',
-      });
+      // Update stok gudang pusat/tujuan hanya untuk item dengan kuantitas > 0
+      if (item.quantity > 0) {
+        await this.recordStockMovement({
+          store_id: po.destination_store_id,
+          product_id: item.product_id,
+          movement_type: 'PURCHASE_RECEIPT',
+          quantity_delta: item.quantity,
+          cost_per_unit: item.unit_cost,
+          reference_id: po.po_number,
+          notes: `Belanja Langsung Masuk Stok (${po.po_number}) oleh ${operator || 'Super Admin'}`,
+          created_by: operator || 'Super Admin Kendal',
+        });
+      }
     }
 
     po.total_amount = newTotalAmount;
