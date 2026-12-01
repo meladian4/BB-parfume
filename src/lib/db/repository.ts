@@ -4231,8 +4231,33 @@ export const repository = {
     };
   },
 
-  async getCentralExpensesSummary(): Promise<{ total: number; count: number }> {
-    const centralList = (globalState.expenses || []).filter((e) => isCentralExpense(e));
+  async getCentralExpensesSummary(options?: {
+    startDate?: string;
+    endDate?: string;
+  }): Promise<{ total: number; count: number }> {
+    const toWibDateKey = (isoStr?: string | null) => {
+      if (!isoStr) return '';
+      if (isoStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr;
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(
+          new Date(isoStr)
+        );
+      } catch {
+        return String(isoStr).slice(0, 10);
+      }
+    };
+
+    let centralList = (globalState.expenses || []).filter((e) => isCentralExpense(e));
+    if (options?.startDate) {
+      centralList = centralList.filter(
+        (e) => toWibDateKey(e.expense_date || e.created_at) >= options.startDate!
+      );
+    }
+    if (options?.endDate) {
+      centralList = centralList.filter(
+        (e) => toWibDateKey(e.expense_date || e.created_at) <= options.endDate!
+      );
+    }
     const total = centralList.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     return { total, count: centralList.length };
   },
@@ -4283,16 +4308,28 @@ export const repository = {
     endDate?: string;
     store_id?: string;
   }): Promise<FinancialReportSummary> {
+    const toWibDateKey = (isoStr?: string | null) => {
+      if (!isoStr) return '';
+      if (isoStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr;
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(
+          new Date(isoStr)
+        );
+      } catch {
+        return String(isoStr).slice(0, 10);
+      }
+    };
+
     // 1. Filter Sales
     let sales = globalState.sales.filter((s) => s.sale_status === 'COMPLETED');
     if (options?.store_id) {
       sales = sales.filter((s) => s.store_id === options.store_id);
     }
     if (options?.startDate) {
-      sales = sales.filter((s) => s.created_at.slice(0, 10) >= options.startDate!);
+      sales = sales.filter((s) => toWibDateKey(s.created_at) >= options.startDate!);
     }
     if (options?.endDate) {
-      sales = sales.filter((s) => s.created_at.slice(0, 10) <= options.endDate!);
+      sales = sales.filter((s) => toWibDateKey(s.created_at) <= options.endDate!);
     }
 
     // 2. Filter Expenses
@@ -4301,10 +4338,10 @@ export const repository = {
       expenses = expenses.filter((e) => e.store_id === options.store_id);
     }
     if (options?.startDate) {
-      expenses = expenses.filter((e) => e.expense_date >= options.startDate!);
+      expenses = expenses.filter((e) => toWibDateKey(e.expense_date || e.created_at) >= options.startDate!);
     }
     if (options?.endDate) {
-      expenses = expenses.filter((e) => e.expense_date <= options.endDate!);
+      expenses = expenses.filter((e) => toWibDateKey(e.expense_date || e.created_at) <= options.endDate!);
     }
 
     // 3. Hitung Angka Agregat Utama

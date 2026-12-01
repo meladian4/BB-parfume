@@ -11,6 +11,8 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const requestedStoreId = searchParams.get('store_id');
     const status = searchParams.get('status') as CashDepositStatus | null;
+    const startDate = searchParams.get('startDate') || undefined;
+    const endDate = searchParams.get('endDate') || undefined;
 
     // Jika Kasir, hanya boleh melihat toko miliknya
     const targetStoreId =
@@ -28,7 +30,7 @@ export async function GET(request: NextRequest) {
 
     const centralExp =
       authUser.role === 'SUPER_ADMIN'
-        ? await db.getCentralExpensesSummary()
+        ? await db.getCentralExpensesSummary({ startDate, endDate })
         : { total: 0, count: 0 };
 
     return NextResponse.json({
