@@ -2185,6 +2185,46 @@ export const repository = {
   },
 
   /**
+   * VALIDASI ATOMIK STOK ASAL MUTASI (ANTI-POTONG SEBAGIAN):
+   * Memastikan seluruh item pada surat jalan memiliki saldo stok mencukupi di lokasi asal
+   * sebelum melakukan pemotongan stok satu item pun.
+   */
+  async validateSourceStockForTransfer(
+    sourceStoreId: string,
+    items: Array<{ product_id: string; quantity: number }>
+  ): Promise<void> {
+    const requiredByProduct = new Map<string, number>();
+    for (const item of items) {
+      requiredByProduct.set(
+        item.product_id,
+        (requiredByProduct.get(item.product_id) || 0) + Number(item.quantity || 0)
+      );
+    }
+
+    const shortages: string[] = [];
+    for (const [productId, requestedQty] of Array.from(requiredByProduct.entries())) {
+      const balance = await this.getInventoryBalance(sourceStoreId, productId);
+      const availableQty = balance ? balance.quantity : 0;
+      if (availableQty < requestedQty) {
+        const product = globalState.products.find((p) => p.id === productId);
+        const unit = product?.category_id === 'cat-botol' || product?.category_id === 'cat-botol-plastik'
+          ? 'pcs'
+          : 'ml';
+        const shortage = requestedQty - availableQty;
+        shortages.push(
+          `• ${product?.name || productId}: tersedia ${availableQty} ${unit}, diminta ${requestedQty} ${unit} (kurang ${shortage} ${unit})`
+        );
+      }
+    }
+
+    if (shortages.length > 0) {
+      throw new Error(
+        `SECURITY WARNING - STOK GUDANG TIDAK MENCUKUPI:\nPersetujuan dibatalkan otomatis (tidak ada stok yang dipotong).\n\n${shortages.join('\n')}`
+      );
+    }
+  },
+
+  /**
    * PENGIRIMAN MUTASI: POTONG STOK ASAL (GUDANG PUSAT) DAN MASUKKAN KE STATUS IN_TRANSIT
    */
   async shipStockTransfer(transferId: string, shippedBy?: string | null): Promise<StockTransfer> {
@@ -2198,6 +2238,9 @@ export const repository = {
     }
 
     const items = globalState.stockTransferItems.filter((it) => it.stock_transfer_id === transferId);
+
+    // Validasi atomik seluruh item terlebih dahulu sebelum memotong stok
+    await this.validateSourceStockForTransfer(transfer.source_store_id, items);
 
     // Potong stok asal (Gudang) via movement TRANSFER_OUT
     for (const item of items) {
@@ -2244,6 +2287,9 @@ export const repository = {
     }
 
     const items = globalState.stockTransferItems.filter((it) => it.stock_transfer_id === transferId);
+
+    // Validasi atomik seluruh item terlebih dahulu sebelum memotong stok
+    await this.validateSourceStockForTransfer(transfer.source_store_id, items);
 
     // Potong stok asal (Gudang) via movement TRANSFER_OUT
     for (const item of items) {

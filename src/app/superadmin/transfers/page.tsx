@@ -28,6 +28,7 @@ export default function SuperAdminTransfersApprovalPage() {
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>('PENDING_APPROVAL');
   const [showAllMonths, setShowAllMonths] = useState(false);
@@ -52,22 +53,67 @@ export default function SuperAdminTransfersApprovalPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [trRes, stRes, prodRes] = await Promise.all([
+      const [trRes, stRes, prodRes, invRes] = await Promise.all([
         fetch('/api/transfers').then((r) => r.json()),
         fetch('/api/stores').then((r) => r.json()),
         fetch('/api/products').then((r) => r.json()),
+        fetch('/api/inventory').then((r) => r.json()),
       ]);
       const trData = trRes?.data || trRes?.transfers || [];
       const stData = stRes?.data || stRes?.stores || [];
       const prodData = prodRes?.data || prodRes?.products || [];
+      const invData = invRes?.data || invRes?.inventory || [];
+      const nextInvMap: Record<string, number> = {};
+      if (Array.isArray(invData)) {
+        for (const row of invData) {
+          if (row?.store_id && row?.product_id) {
+            nextInvMap[`${row.store_id}::${row.product_id}`] = Number(row.quantity || 0);
+          }
+        }
+      }
       setTransfers(Array.isArray(trData) ? trData : []);
       setStores(Array.isArray(stData) ? stData : []);
       setProducts(Array.isArray(prodData) ? prodData : []);
+      setInventoryMap(nextInvMap);
     } catch (e) {
       console.error('Failed to load transfers:', e);
     } finally {
       setLoading(false);
     }
+  };
+
+  const getTransferShortages = (tr: StockTransfer) => {
+    if (tr.status !== 'PENDING_APPROVAL' && tr.status !== 'PENDING_SHIPMENT') return [];
+    const requiredByProduct = new Map<string, { requested: number; product?: Product }>();
+    for (const it of tr.items || []) {
+      const prev = requiredByProduct.get(it.product_id);
+      requiredByProduct.set(it.product_id, {
+        requested: (prev?.requested || 0) + Number(it.quantity || 0),
+        product: it.product || prev?.product,
+      });
+    }
+    const shortages: Array<{
+      productId: string;
+      productName: string;
+      unit: string;
+      available: number;
+      requested: number;
+      shortage: number;
+    }> = [];
+    for (const [productId, info] of Array.from(requiredByProduct.entries())) {
+      const available = inventoryMap[`${tr.source_store_id}::${productId}`] ?? 0;
+      if (available < info.requested) {
+        shortages.push({
+          productId,
+          productName: info.product?.name || productId,
+          unit: formatProductUnit(info.product),
+          available,
+          requested: info.requested,
+          shortage: info.requested - available,
+        });
+      }
+    }
+    return shortages;
   };
 
   // 1. APPROVAL OLEH SUPER ADMIN (Stok Gudang Terpotong -> IN_TRANSIT)
@@ -499,16 +545,40 @@ export default function SuperAdminTransfersApprovalPage() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="space-y-1">
-                          {tr.items?.map((it) => (
-                            <div key={it.id} className="text-[11px] text-slate-300 flex items-center justify-between gap-3">
-                              <span>{it.product?.name}</span>
-                              <span className="font-bold font-mono text-white">
-                                {it.quantity} {formatProductUnit(it.product)}
-                              </span>
+                        {(() => {
+                          const shortages = getTransferShortages(tr);
+                          const shortageMap = new Map(shortages.map((s) => [s.productId, s]));
+                          return (
+                            <div className="space-y-1.5">
+                              {tr.items?.map((it) => {
+                                const shortInfo = shortageMap.get(it.product_id);
+                                return (
+                                  <div key={it.id} className="text-[11px] text-slate-300 flex items-center justify-between gap-3">
+                                    <span className={shortInfo ? 'text-rose-300 font-semibold' : ''}>
+                                      {it.product?.name}
+                                    </span>
+                                    <span className={`font-bold font-mono ${shortInfo ? 'text-rose-300' : 'text-white'}`}>
+                                      {it.quantity} {formatProductUnit(it.product)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                              {shortages.length > 0 && (
+                                <div className="mt-2 p-2 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] text-rose-200 space-y-1">
+                                  <div className="flex items-center gap-1 font-bold text-rose-300 uppercase tracking-wider">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                    <span>Security Warning: Stok Gudang Kurang</span>
+                                  </div>
+                                  {shortages.map((s) => (
+                                    <div key={s.productId} className="text-rose-200/90">
+                                      • {s.productName}: tersedia <strong>{s.available} {s.unit}</strong>, kurang <strong>{s.shortage} {s.unit}</strong>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -573,31 +643,50 @@ export default function SuperAdminTransfersApprovalPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        {(tr.status === 'PENDING_APPROVAL' || tr.status === 'PENDING_SHIPMENT') && (
-                          <div className="flex items-center justify-end gap-2 flex-wrap">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm"
-                              isLoading={actionLoadingId === tr.id}
-                              onClick={() => handleApprove(tr)}
-                            >
-                              <CheckCheck className="w-3.5 h-3.5 mr-1" />
-                              <span>Setujui & Kirim</span>
-                            </Button>
+                        {(tr.status === 'PENDING_APPROVAL' || tr.status === 'PENDING_SHIPMENT') && (() => {
+                          const hasShortage = getTransferShortages(tr).length > 0;
+                          return (
+                            <div className="flex flex-col items-end gap-1.5">
+                              <div className="flex items-center justify-end gap-2 flex-wrap">
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={hasShortage}
+                                  title={
+                                    hasShortage
+                                      ? 'Diblokir: Stok gudang asal tidak mencukupi untuk salah satu item.'
+                                      : 'Setujui & Kirim Mutasi'
+                                  }
+                                  className={
+                                    hasShortage
+                                      ? 'bg-slate-800 text-slate-400 border border-rose-500/40 cursor-not-allowed opacity-70'
+                                      : 'bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm'
+                                  }
+                                  isLoading={actionLoadingId === tr.id}
+                                  onClick={() => handleApprove(tr)}
+                                >
+                                  {hasShortage ? (
+                                    <AlertTriangle className="w-3.5 h-3.5 mr-1 text-rose-400" />
+                                  ) : (
+                                    <CheckCheck className="w-3.5 h-3.5 mr-1" />
+                                  )}
+                                  <span>{hasShortage ? 'Stok Kurang (Diblokir)' : 'Setujui & Kirim'}</span>
+                                </Button>
 
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="bg-rose-950/40 text-rose-300 border-rose-800/60 hover:bg-rose-900/50"
-                              isLoading={actionLoadingId === tr.id}
-                              onClick={() => handleOpenReject(tr)}
-                            >
-                              <XCircle className="w-3.5 h-3.5 mr-1" />
-                              <span>Tolak</span>
-                            </Button>
-                          </div>
-                        )}
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="bg-rose-950/40 text-rose-300 border-rose-800/60 hover:bg-rose-900/50"
+                                  isLoading={actionLoadingId === tr.id}
+                                  onClick={() => handleOpenReject(tr)}
+                                >
+                                  <XCircle className="w-3.5 h-3.5 mr-1" />
+                                  <span>Tolak</span>
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {tr.status === 'IN_TRANSIT' && (
                           <div className="flex flex-col items-end gap-1.5">
