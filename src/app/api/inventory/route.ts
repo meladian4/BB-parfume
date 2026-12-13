@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { repository } from '@/lib/db/repository';
+import { getSessionUser } from '@/lib/auth/guards';
 
 export async function GET(request: Request) {
   try {
@@ -34,6 +35,27 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: 'Kuantitas fisik harus berupa angka valid >= 0.' },
         { status: 400 }
+      );
+    }
+
+    const sessionUser = await getSessionUser();
+    // Anti-fraud: Selain Super Admin (termasuk Logistik), perubahan stok harus diajukan ke Super Admin terlebih dahulu
+    if (!sessionUser || sessionUser.role !== 'SUPER_ADMIN') {
+      const req = await repository.createStockAdjustmentRequest({
+        store_id,
+        product_id,
+        physical_quantity: qtyNum,
+        notes: notes.trim(),
+        requested_by: sessionUser?.email || user_id || 'Manajer Logistik',
+      });
+      return NextResponse.json(
+        {
+          success: true,
+          requires_approval: true,
+          message: 'Pengajuan penyesuaian stok menunggu persetujuan Super Admin.',
+          data: req,
+        },
+        { status: 201 }
       );
     }
 

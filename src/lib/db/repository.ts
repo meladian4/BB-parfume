@@ -22,6 +22,8 @@ import {
   StockTransfer,
   StockTransferItem,
   StockTransferStatus,
+  StockAdjustmentRequest,
+  StockAdjustmentRequestStatus,
   CashSession,
   CashSessionStatus,
   CashDeposit,
@@ -446,6 +448,7 @@ class MemoryDatabaseState {
   stockMovements: StockMovement[] = [];
   stockCounts: StockCount[] = [];
   stockCountItems: StockCountItem[] = [];
+  stockAdjustmentRequests: StockAdjustmentRequest[] = [];
   auditLogs: AuditLog[] = [];
   isTestMode: boolean = false;
   
@@ -667,6 +670,7 @@ class MemoryDatabaseState {
       stockTransfers: this.stockTransfers,
       stockTransferItems: this.stockTransferItems,
       stockMovements: this.stockMovements,
+      stockAdjustmentRequests: this.stockAdjustmentRequests,
       purchases: this.purchases,
       purchaseItems: this.purchaseItems,
       sales: this.sales,
@@ -806,6 +810,7 @@ class MemoryDatabaseState {
         if (Array.isArray(parsed.stockTransfers)) this.stockTransfers = parsed.stockTransfers;
         if (Array.isArray(parsed.stockTransferItems)) this.stockTransferItems = parsed.stockTransferItems;
         if (Array.isArray(parsed.stockMovements)) this.stockMovements = parsed.stockMovements;
+        if (Array.isArray(parsed.stockAdjustmentRequests)) this.stockAdjustmentRequests = parsed.stockAdjustmentRequests;
         if (Array.isArray(parsed.purchases)) this.purchases = parsed.purchases;
         if (Array.isArray(parsed.purchaseItems)) this.purchaseItems = parsed.purchaseItems;
         if (Array.isArray(parsed.sales)) this.sales = parsed.sales;
@@ -1637,6 +1642,169 @@ export const repository = {
       notes: `Penyesuaian Fisik (${diff > 0 ? '+' : ''}${diff} ${unitLabel}): ${params.notes}`,
       created_by: params.created_by,
     });
+  },
+
+  // PENGAJUAN PENYESUAIAN STOK (LOGISTIK -> APPROVAL SUPER ADMIN)
+  async getStockAdjustmentRequests(options?: {
+    storeId?: string;
+    status?: StockAdjustmentRequestStatus;
+  }): Promise<StockAdjustmentRequest[]> {
+    let list = globalState.stockAdjustmentRequests || [];
+    if (options?.storeId) {
+      list = list.filter((r) => r.store_id === options.storeId);
+    }
+    if (options?.status) {
+      list = list.filter((r) => r.status === options.status);
+    }
+    return [...list]
+      .sort((a, b) => new Date(b.requested_at).getTime() - new Date(a.requested_at).getTime())
+      .map((r) => ({
+        ...r,
+        store: globalState.stores.find((s) => s.id === r.store_id),
+        product: globalState.products.find((p) => p.id === r.product_id),
+      }));
+  },
+
+  async createStockAdjustmentRequest(params: {
+    store_id: string;
+    product_id: string;
+    physical_quantity: number;
+    notes: string;
+    requested_by?: string | null;
+  }): Promise<StockAdjustmentRequest> {
+    const store = globalState.stores.find((s) => s.id === params.store_id);
+    if (!store) throw new Error('Lokasi toko/gudang tidak ditemukan.');
+    const prod = globalState.products.find((p) => p.id === params.product_id);
+    if (!prod) throw new Error('Produk tidak ditemukan.');
+
+    const current = await this.getInventoryBalance(params.store_id, params.product_id);
+    const systemQty = current ? current.quantity : 0;
+    if (params.physical_quantity === systemQty) {
+      throw new Error('Kuantitas fisik sama dengan sistem. Tidak ada penyesuaian yang diperlukan.');
+    }
+
+    const reqId = `adj-req-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const reqNumber = `ADJ-BBP-${Date.now().toString().slice(-6)}`;
+    const newReq: StockAdjustmentRequest = {
+      id: reqId,
+      request_number: reqNumber,
+      store_id: params.store_id,
+      product_id: params.product_id,
+      system_quantity_snapshot: systemQty,
+      requested_quantity: params.physical_quantity,
+      notes: params.notes.trim(),
+      status: 'PENDING_APPROVAL',
+      requested_by: params.requested_by || 'Manajer Logistik',
+      requested_at: new Date().toISOString(),
+    };
+
+    if (!globalState.stockAdjustmentRequests) {
+      globalState.stockAdjustmentRequests = [];
+    }
+    globalState.stockAdjustmentRequests.unshift(newReq);
+
+    await this.createAuditLog({
+      action: 'STOCK_ADJUSTMENT_REQUESTED',
+      entity_name: 'stock_adjustment_requests',
+      entity_id: reqId,
+      new_data: {
+        request_number: reqNumber,
+        store_id: params.store_id,
+        product_id: params.product_id,
+        system_quantity_snapshot: systemQty,
+        requested_quantity: params.physical_quantity,
+        notes: newReq.notes,
+        requested_by: newReq.requested_by,
+      },
+    });
+
+    globalState.saveToFile();
+    return {
+      ...newReq,
+      store,
+      product: prod,
+    };
+  },
+
+  async approveStockAdjustmentRequest(
+    requestId: string,
+    approvedBy?: string | null
+  ): Promise<StockAdjustmentRequest> {
+    const req = (globalState.stockAdjustmentRequests || []).find((r) => r.id === requestId);
+    if (!req) {
+      throw new Error(`Pengajuan penyesuaian stok '${requestId}' tidak ditemukan.`);
+    }
+    if (req.status !== 'PENDING_APPROVAL') {
+      throw new Error(`Pengajuan sudah diproses sebelumnya (status: ${req.status}).`);
+    }
+
+    const adjResult = await this.createStockAdjustment({
+      store_id: req.store_id,
+      product_id: req.product_id,
+      physical_quantity: req.requested_quantity,
+      notes: `[Disetujui Super Admin • ${req.request_number}] ${req.notes}`,
+      created_by: approvedBy || 'Super Admin',
+    });
+
+    req.status = 'APPROVED';
+    req.approved_by = approvedBy || 'Super Admin';
+    req.approved_at = new Date().toISOString();
+
+    await this.createAuditLog({
+      action: 'STOCK_ADJUSTMENT_APPROVED',
+      entity_name: 'stock_adjustment_requests',
+      entity_id: req.id,
+      new_data: {
+        request_number: req.request_number,
+        approved_by: req.approved_by,
+        new_quantity: adjResult.balance.quantity,
+        delta: adjResult.movement.quantity_delta,
+      },
+    });
+
+    globalState.saveToFile();
+    return {
+      ...req,
+      store: globalState.stores.find((s) => s.id === req.store_id),
+      product: globalState.products.find((p) => p.id === req.product_id),
+    };
+  },
+
+  async rejectStockAdjustmentRequest(
+    requestId: string,
+    reason: string,
+    rejectedBy?: string | null
+  ): Promise<StockAdjustmentRequest> {
+    const req = (globalState.stockAdjustmentRequests || []).find((r) => r.id === requestId);
+    if (!req) {
+      throw new Error(`Pengajuan penyesuaian stok '${requestId}' tidak ditemukan.`);
+    }
+    if (req.status !== 'PENDING_APPROVAL') {
+      throw new Error(`Pengajuan sudah diproses sebelumnya (status: ${req.status}).`);
+    }
+
+    req.status = 'REJECTED';
+    req.rejected_by = rejectedBy || 'Super Admin';
+    req.rejected_at = new Date().toISOString();
+    req.rejection_reason = reason?.trim() || 'Ditolak oleh Super Admin';
+
+    await this.createAuditLog({
+      action: 'STOCK_ADJUSTMENT_REJECTED',
+      entity_name: 'stock_adjustment_requests',
+      entity_id: req.id,
+      new_data: {
+        request_number: req.request_number,
+        rejected_by: req.rejected_by,
+        reason: req.rejection_reason,
+      },
+    });
+
+    globalState.saveToFile();
+    return {
+      ...req,
+      store: globalState.stores.find((s) => s.id === req.store_id),
+      product: globalState.products.find((p) => p.id === req.product_id),
+    };
   },
 
   // STOCK COUNTS (STOCK OPNAME)
@@ -4175,11 +4343,12 @@ export const repository = {
       pending_transfers: number;
       pending_purchases: number;
       pending_voids: number;
+      pending_adjustments: number;
       total: number;
     };
     items: Array<{
       id: string;
-      type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID';
+      type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID' | 'ADJUSTMENT';
       title: string;
       subtitle: string;
       href: string;
@@ -4198,10 +4367,13 @@ export const repository = {
     const pendingVoids = (globalState.sales || []).filter(
       (s) => s.sale_status === 'VOID_PENDING'
     );
+    const pendingAdjustments = (globalState.stockAdjustmentRequests || []).filter(
+      (a) => a.status === 'PENDING_APPROVAL'
+    );
 
     const items: Array<{
       id: string;
-      type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID';
+      type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID' | 'ADJUSTMENT';
       title: string;
       subtitle: string;
       href: string;
@@ -4257,6 +4429,19 @@ export const repository = {
       });
     }
 
+    for (const a of pendingAdjustments) {
+      const st = globalState.stores.find((x) => x.id === a.store_id);
+      const pr = globalState.products.find((x) => x.id === a.product_id);
+      items.push({
+        id: a.id,
+        type: 'ADJUSTMENT',
+        title: `Penyesuaian Stok: ${a.request_number}`,
+        subtitle: `${pr?.name || 'Produk'} • ${st?.name || 'Lokasi'} (${a.system_quantity_snapshot} -> ${a.requested_quantity})`,
+        href: '/superadmin/inventory?tab=approvals',
+        created_at: a.requested_at,
+      });
+    }
+
     items.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     const counts = {
@@ -4264,11 +4449,13 @@ export const repository = {
       pending_transfers: pendingTransfers.length,
       pending_purchases: pendingPurchases.length,
       pending_voids: pendingVoids.length,
+      pending_adjustments: pendingAdjustments.length,
       total:
         pendingDeposits.length +
         pendingTransfers.length +
         pendingPurchases.length +
-        pendingVoids.length,
+        pendingVoids.length +
+        pendingAdjustments.length,
     };
 
     return {

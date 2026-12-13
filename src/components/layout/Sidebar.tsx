@@ -35,7 +35,7 @@ export interface NavItem {
   href: string;
   label: string;
   icon: any;
-  badgeKey?: 'pending_deposits' | 'pending_transfers' | 'pending_purchases' | 'pending_voids';
+  badgeKey?: 'pending_deposits' | 'pending_transfers' | 'pending_purchases' | 'pending_voids' | 'pending_adjustments';
   subItems?: { href: string; label: string; icon: any }[];
 }
 
@@ -44,6 +44,7 @@ interface ApprovalCounts {
   pending_transfers: number;
   pending_purchases: number;
   pending_voids: number;
+  pending_adjustments?: number;
   total: number;
 }
 
@@ -52,6 +53,7 @@ const EMPTY_COUNTS: ApprovalCounts = {
   pending_transfers: 0,
   pending_purchases: 0,
   pending_voids: 0,
+  pending_adjustments: 0,
   total: 0,
 };
 
@@ -106,6 +108,12 @@ export function Sidebar({ role }: SidebarProps) {
       label: 'Acuan Belanja (Permintaan)',
       icon: PackagePlus,
       badgeKey: 'pending_purchases',
+    },
+    {
+      href: '/superadmin/inventory',
+      label: 'Cek Stok & Restok',
+      icon: Boxes,
+      badgeKey: 'pending_adjustments',
     },
     { href: '/superadmin/products', label: 'Master Produk Parfum', icon: Package },
     { href: '/superadmin/members', label: 'Member & Loyalitas', icon: Award },

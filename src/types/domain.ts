@@ -250,6 +250,28 @@ export interface StockTransfer {
   items?: StockTransferItem[];
 }
 
+export type StockAdjustmentRequestStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+
+export interface StockAdjustmentRequest {
+  id: string;
+  request_number: string;
+  store_id: string;
+  product_id: string;
+  system_quantity_snapshot: number;
+  requested_quantity: number;
+  notes: string;
+  status: StockAdjustmentRequestStatus;
+  requested_by?: string | null;
+  requested_at: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  rejected_by?: string | null;
+  rejected_at?: string | null;
+  rejection_reason?: string | null;
+  store?: Store;
+  product?: Product;
+}
+
 // ============================================================================
 // POS, Cash Session, Sales & Payment Types
 // ============================================================================

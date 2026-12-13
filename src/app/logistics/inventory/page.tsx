@@ -2,7 +2,14 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { InventoryBalance, Store, Product, StockMovement, StockMovementType } from '@/types/domain';
+import {
+  InventoryBalance,
+  Store,
+  Product,
+  StockMovement,
+  StockMovementType,
+  StockAdjustmentRequest,
+} from '@/types/domain';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -30,9 +37,11 @@ function InventoryPageContent() {
 
   const [balances, setBalances] = useState<InventoryBalance[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
+  const [adjustmentRequests, setAdjustmentRequests] = useState<StockAdjustmentRequest[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(initialStoreId);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [adjustSuccessMsg, setAdjustSuccessMsg] = useState('');
 
   // Modal Kartu Stok (Movement Ledger)
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
@@ -56,14 +65,17 @@ function InventoryPageContent() {
     setLoading(true);
     try {
       const storeParam = selectedStoreId ? `?storeId=${selectedStoreId}` : '';
-      const [balRes, storeRes] = await Promise.all([
+      const [balRes, storeRes, adjRes] = await Promise.all([
         fetch(`/api/inventory${storeParam}`).then((r) => r.json()),
         fetch('/api/stores').then((r) => r.json()),
+        fetch(`/api/inventory/adjustments${storeParam}`).then((r) => r.json()),
       ]);
       const balData = balRes?.data || balRes?.balances || [];
       const storeData = storeRes?.data || storeRes?.stores || [];
+      const adjData = adjRes?.data || [];
       setBalances(Array.isArray(balData) ? balData : []);
       setStores(Array.isArray(storeData) ? storeData : []);
+      setAdjustmentRequests(Array.isArray(adjData) ? adjData : []);
     } catch (e) {
       console.error('Failed to load inventory:', e);
     } finally {
@@ -125,7 +137,7 @@ function InventoryPageContent() {
         throw new Error('Alasan penyesuaian wajib diisi.');
       }
 
-      const res = await fetch('/api/inventory', {
+      const res = await fetch('/api/inventory/adjustments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -139,10 +151,13 @@ function InventoryPageContent() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Gagal menyesuaikan stok.');
+        throw new Error(data.error || 'Gagal mengajukan penyesuaian stok.');
       }
 
       setIsAdjustModalOpen(false);
+      setAdjustSuccessMsg(
+        `Pengajuan ${data.data?.request_number || ''} berhasil dikirim dan menunggu persetujuan Super Admin.`
+      );
       await loadData();
     } catch (err: unknown) {
       setAdjustError(err instanceof Error ? err.message : 'Gagal menyesuaikan stok.');
@@ -188,6 +203,62 @@ function InventoryPageContent() {
           <span>Muat Ulang Saldo</span>
         </Button>
       </div>
+
+      {adjustSuccessMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{adjustSuccessMsg}</span>
+          </div>
+          <button
+            onClick={() => setAdjustSuccessMsg('')}
+            className="text-[11px] text-emerald-300 hover:text-white underline shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {adjustmentRequests.some((r) => r.status === 'PENDING_APPROVAL') && (
+        <Card bordered className="bg-amber-950/20 border-amber-500/30 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-bold text-amber-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400" />
+              <span>
+                Pengajuan Penyesuaian Stok Menunggu Approval Super Admin (
+                {adjustmentRequests.filter((r) => r.status === 'PENDING_APPROVAL').length})
+              </span>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {adjustmentRequests
+              .filter((r) => r.status === 'PENDING_APPROVAL')
+              .slice(0, 5)
+              .map((r) => {
+                const unit = getUnit(r.product);
+                return (
+                  <div
+                    key={r.id}
+                    className="text-[11px] text-slate-200 bg-[#090D16]/80 border border-slate-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-mono text-[#E5C365] font-bold mr-2">{r.request_number}</span>
+                      <span className="font-semibold text-white">{r.product?.name}</span>{' '}
+                      <span className="text-slate-400">({r.store?.name})</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono">
+                        {r.system_quantity_snapshot} {unit} &rarr;{' '}
+                        <strong className="text-amber-300">{r.requested_quantity} {unit}</strong>
+                      </span>
+                      <Badge variant="amber" size="sm">Menunggu Super Admin</Badge>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </Card>
+      )}
 
       {/* Filter and Store Selector */}
       <Card bordered className="bg-[#0F172A]/80 p-4">
@@ -503,6 +574,10 @@ function InventoryPageContent() {
             </div>
           )}
 
+          <div className="text-[11px] text-amber-200 bg-amber-950/40 p-2.5 rounded-lg border border-amber-600/40">
+            <strong>Izin Super Admin Diperlukan:</strong> Pengajuan ini tidak langsung mengubah saldo stok. Perubahan baru berlaku setelah disetujui oleh Super Admin.
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
@@ -513,7 +588,7 @@ function InventoryPageContent() {
               Batal
             </Button>
             <Button type="submit" variant="primary" isLoading={adjustSubmitting}>
-              Terapkan Penyesuaian
+              Ajukan ke Super Admin
             </Button>
           </div>
         </form>
