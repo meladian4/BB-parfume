@@ -41,7 +41,13 @@ export async function POST(request: Request) {
     }
 
     const sessionUser = await getSessionUser();
-    const requestedBy = sessionUser?.email || user_id || 'Manajer Logistik Kendal';
+    if (!sessionUser) {
+      return NextResponse.json(
+        { success: false, error: 'Sesi login tidak valid. Silakan login ulang.' },
+        { status: 401 }
+      );
+    }
+    const requestedBy = sessionUser.email || user_id || 'Manajer Logistik Kendal';
 
     const created = await repository.createStockAdjustmentRequest({
       store_id,

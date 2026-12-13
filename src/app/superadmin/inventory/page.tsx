@@ -62,6 +62,13 @@ function SuperAdminInventoryContent() {
   const [rejectionReason, setRejectionReason] = useState('');
 
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'approvals' || tabParam === 'inventory') {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     loadData();
   }, [selectedStoreId]);
 

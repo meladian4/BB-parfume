@@ -16,6 +16,7 @@ import {
   PackagePlus,
   Receipt,
   CheckCircle2,
+  Boxes,
 } from 'lucide-react';
 import { formatTimeJakarta, formatDateTimeJakarta } from '@/lib/formatters';
 import { BBLogo } from '@/components/ui/BBLogo';
@@ -34,7 +35,7 @@ export interface TopbarProps {
 
 interface NotificationItem {
   id: string;
-  type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID';
+  type: 'DEPOSIT' | 'TRANSFER' | 'PURCHASE' | 'VOID' | 'ADJUSTMENT';
   title: string;
   subtitle: string;
   href: string;
@@ -182,6 +183,7 @@ export function Topbar({
     if (type === 'DEPOSIT') return <Banknote className="w-4 h-4 text-emerald-400" />;
     if (type === 'TRANSFER') return <Truck className="w-4 h-4 text-sky-400" />;
     if (type === 'PURCHASE') return <PackagePlus className="w-4 h-4 text-amber-400" />;
+    if (type === 'ADJUSTMENT') return <Boxes className="w-4 h-4 text-[#D4AF37]" />;
     return <Receipt className="w-4 h-4 text-rose-400" />;
   };
 
