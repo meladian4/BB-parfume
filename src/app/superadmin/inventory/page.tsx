@@ -33,7 +33,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 
-type StockSortOrder = 'DEFAULT' | 'ASC' | 'DESC';
+type StockFilterSort = 'ALL' | 'ASC' | 'DESC' | 'NEED_RESTOCK' | 'SAFE';
 
 function SuperAdminInventoryContent() {
   const searchParams = useSearchParams();
@@ -45,7 +45,7 @@ function SuperAdminInventoryContent() {
   const [stores, setStores] = useState<Store[]>([]);
   const [adjustmentRequests, setAdjustmentRequests] = useState<StockAdjustmentRequest[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(initialStoreId);
-  const [sortOrder, setSortOrder] = useState<StockSortOrder>('DEFAULT');
+  const [stockFilter, setStockFilter] = useState<StockFilterSort>('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -105,6 +105,10 @@ function SuperAdminInventoryContent() {
 
   const filteredBalances = balances
     .filter((b) => {
+      const state = getBufferState(b);
+      if (stockFilter === 'NEED_RESTOCK' && state === 'SAFE') return false;
+      if (stockFilter === 'SAFE' && state !== 'SAFE') return false;
+
       if (!search.trim()) return true;
       const q = search.toLowerCase();
       const prodName = b.product?.name.toLowerCase() || '';
@@ -113,8 +117,8 @@ function SuperAdminInventoryContent() {
       return prodName.includes(q) || sku.includes(q) || barcode.includes(q);
     })
     .sort((a, b) => {
-      if (sortOrder === 'ASC') return a.quantity - b.quantity;
-      if (sortOrder === 'DESC') return b.quantity - a.quantity;
+      if (stockFilter === 'ASC') return a.quantity - b.quantity;
+      if (stockFilter === 'DESC') return b.quantity - a.quantity;
       return 0;
     });
 
@@ -324,13 +328,15 @@ function SuperAdminInventoryContent() {
 
               <div className="flex items-center gap-2 w-full md:w-auto">
                 <select
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value as StockSortOrder)}
-                  className="bg-[#162036] border border-[#1E293B] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#D4AF37] w-full md:w-60"
+                  value={stockFilter}
+                  onChange={(e) => setStockFilter(e.target.value as StockFilterSort)}
+                  className="bg-[#162036] border border-[#1E293B] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#D4AF37] w-full md:w-64"
                 >
-                  <option value="DEFAULT">Urutan Default (Nama Produk)</option>
+                  <option value="ALL">Semua Kondisi Stok (Default)</option>
                   <option value="ASC">Stok Tersedikit - Terbanyak</option>
                   <option value="DESC">Stok Terbanyak - Tersedikit</option>
+                  <option value="NEED_RESTOCK">Perlu Restok (Habis & Menipis)</option>
+                  <option value="SAFE">Aman / Surplus</option>
                 </select>
               </div>
             </div>
