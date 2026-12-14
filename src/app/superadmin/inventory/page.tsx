@@ -33,7 +33,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 
-type BufferFilter = 'ALL' | 'NEED_RESTOCK' | 'OUT' | 'LOW' | 'SAFE';
+type StockSortOrder = 'DEFAULT' | 'ASC' | 'DESC';
 
 function SuperAdminInventoryContent() {
   const searchParams = useSearchParams();
@@ -45,7 +45,7 @@ function SuperAdminInventoryContent() {
   const [stores, setStores] = useState<Store[]>([]);
   const [adjustmentRequests, setAdjustmentRequests] = useState<StockAdjustmentRequest[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(initialStoreId);
-  const [bufferFilter, setBufferFilter] = useState<BufferFilter>('ALL');
+  const [sortOrder, setSortOrder] = useState<StockSortOrder>('DEFAULT');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -103,20 +103,20 @@ function SuperAdminInventoryContent() {
     return 'SAFE';
   };
 
-  const filteredBalances = balances.filter((b) => {
-    const state = getBufferState(b);
-    if (bufferFilter === 'NEED_RESTOCK' && state === 'SAFE') return false;
-    if (bufferFilter === 'OUT' && state !== 'OUT') return false;
-    if (bufferFilter === 'LOW' && state !== 'LOW') return false;
-    if (bufferFilter === 'SAFE' && state !== 'SAFE') return false;
-
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    const prodName = b.product?.name.toLowerCase() || '';
-    const sku = b.product?.sku.toLowerCase() || '';
-    const barcode = b.product?.barcode?.toLowerCase() || '';
-    return prodName.includes(q) || sku.includes(q) || barcode.includes(q);
-  });
+  const filteredBalances = balances
+    .filter((b) => {
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      const prodName = b.product?.name.toLowerCase() || '';
+      const sku = b.product?.sku.toLowerCase() || '';
+      const barcode = b.product?.barcode?.toLowerCase() || '';
+      return prodName.includes(q) || sku.includes(q) || barcode.includes(q);
+    })
+    .sort((a, b) => {
+      if (sortOrder === 'ASC') return a.quantity - b.quantity;
+      if (sortOrder === 'DESC') return b.quantity - a.quantity;
+      return 0;
+    });
 
   const stats = {
     total: balances.length,
@@ -324,15 +324,13 @@ function SuperAdminInventoryContent() {
 
               <div className="flex items-center gap-2 w-full md:w-auto">
                 <select
-                  value={bufferFilter}
-                  onChange={(e) => setBufferFilter(e.target.value as BufferFilter)}
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as StockSortOrder)}
                   className="bg-[#162036] border border-[#1E293B] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#D4AF37] w-full md:w-60"
                 >
-                  <option value="ALL">Semua Kondisi Stok</option>
-                  <option value="NEED_RESTOCK">Perlu Restok (Habis & Menipis)</option>
-                  <option value="OUT">Stok Habis (0) Saja</option>
-                  <option value="LOW">Menipis (&lt;= Buffer) Saja</option>
-                  <option value="SAFE">Aman / Surplus</option>
+                  <option value="DEFAULT">Urutan Default (Nama Produk)</option>
+                  <option value="ASC">Stok Tersedikit - Terbanyak</option>
+                  <option value="DESC">Stok Terbanyak - Tersedikit</option>
                 </select>
               </div>
             </div>
