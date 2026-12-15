@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
     // Kasir hanya boleh melihat riwayat toko miliknya
     const { searchParams } = new URL(request.url);
     const storeParam = authUser.role === 'SUPER_ADMIN' ? searchParams.get('store_id') || undefined : effectiveStoreId || undefined;
-    const limit = Number(searchParams.get('limit')) || 200;
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam && Number(limitParam) > 0 ? Number(limitParam) : undefined;
 
     const sales = await db.getSales({
       store_id: storeParam,
