@@ -6,7 +6,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const storeId = searchParams.get('storeId') || undefined;
     const productId = searchParams.get('productId') || undefined;
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : 100;
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam && parseInt(limitParam, 10) > 0 ? parseInt(limitParam, 10) : undefined;
 
     const movements = await repository.getStockMovements({
       storeId,

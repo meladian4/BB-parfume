@@ -1605,7 +1605,8 @@ export const repository = {
     if (filters?.movementType) {
       list = list.filter((m) => m.movement_type === filters.movementType);
     }
-    return list.slice(0, filters?.limit || 100).map((m) => ({
+    const sliced = filters?.limit && filters.limit > 0 ? list.slice(0, filters.limit) : list;
+    return sliced.map((m) => ({
       ...m,
       product: globalState.products.find((p) => p.id === m.product_id),
       store: globalState.stores.find((s) => s.id === m.store_id),
@@ -2749,8 +2750,8 @@ export const repository = {
     return newLog;
   },
 
-  async getAuditLogs(limit: number = 50): Promise<AuditLog[]> {
-    return globalState.auditLogs.slice(0, limit);
+  async getAuditLogs(limit?: number): Promise<AuditLog[]> {
+    return limit && limit > 0 ? globalState.auditLogs.slice(0, limit) : globalState.auditLogs;
   },
 
   // ============================================================================

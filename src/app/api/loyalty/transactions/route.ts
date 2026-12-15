@@ -7,7 +7,8 @@ export async function GET(request: NextRequest) {
     await authenticateAndRequireRole(['SUPER_ADMIN', 'CASHIER']);
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('member_id') || undefined;
-    const limit = Number(searchParams.get('limit')) || 100;
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam && Number(limitParam) > 0 ? Number(limitParam) : undefined;
 
     const transactions = await db.getPointTransactions({
       member_id: memberId,
