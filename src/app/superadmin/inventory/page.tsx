@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { Pagination } from '@/components/ui/Pagination';
 import { formatDateTimeJakarta, formatProductUnit } from '@/lib/formatters';
 import {
   Boxes,
@@ -54,6 +55,8 @@ function SuperAdminInventoryContent() {
   const [activeItemForMovement, setActiveItemForMovement] = useState<InventoryBalance | null>(null);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [movementsPage, setMovementsPage] = useState(1);
+  const movementsPageSize = 25;
 
   // Approval / Rejection state
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -133,6 +136,7 @@ function SuperAdminInventoryContent() {
 
   const openMovements = async (item: InventoryBalance) => {
     setActiveItemForMovement(item);
+    setMovementsPage(1);
     setIsMovementModalOpen(true);
     setLoadingMovements(true);
     try {
@@ -590,44 +594,55 @@ function SuperAdminInventoryContent() {
               Belum ada catatan pergerakan stok untuk item ini.
             </div>
           ) : (
-            <div className="max-h-96 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded-xl bg-[#090D16]">
-              {movements.map((mov) => (
-                <div key={mov.id} className="p-3 text-xs flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      {getMovementBadge(mov.movement_type)}
-                      <span className="text-[10px] text-slate-500">
-                        {formatDateTimeJakarta(mov.created_at)}
-                      </span>
-                    </div>
-                    <p className="text-slate-300 text-xs">{mov.notes || '-'}</p>
-                    {mov.reference_id && (
-                      <span className="text-[10px] text-slate-500 font-mono">Ref: {mov.reference_id}</span>
-                    )}
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <div
-                      className={`font-bold text-sm flex items-center justify-end gap-1 ${
-                        mov.quantity_delta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {mov.quantity_delta > 0 ? (
-                        <ArrowDownLeft className="w-3.5 h-3.5" />
-                      ) : (
-                        <ArrowUpRight className="w-3.5 h-3.5" />
+            <div className="border border-slate-800 rounded-xl bg-[#090D16] overflow-hidden">
+              <div className="max-h-96 overflow-y-auto divide-y divide-slate-800">
+                {movements
+                  .slice((movementsPage - 1) * movementsPageSize, movementsPage * movementsPageSize)
+                  .map((mov) => (
+                  <div key={mov.id} className="p-3 text-xs flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        {getMovementBadge(mov.movement_type)}
+                        <span className="text-[10px] text-slate-500">
+                          {formatDateTimeJakarta(mov.created_at)}
+                        </span>
+                      </div>
+                      <p className="text-slate-300 text-xs">{mov.notes || '-'}</p>
+                      {mov.reference_id && (
+                        <span className="text-[10px] text-slate-500 font-mono">Ref: {mov.reference_id}</span>
                       )}
-                      <span>
-                        {mov.quantity_delta > 0 ? `+${mov.quantity_delta}` : mov.quantity_delta}{' '}
-                        {getUnit(activeItemForMovement?.product)}
-                      </span>
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Saldo Akhir: <span className="text-white font-semibold">{mov.balance_after}</span>
+
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`font-bold text-sm flex items-center justify-end gap-1 ${
+                          mov.quantity_delta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {mov.quantity_delta > 0 ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {mov.quantity_delta > 0 ? `+${mov.quantity_delta}` : mov.quantity_delta}{' '}
+                          {getUnit(activeItemForMovement?.product)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Saldo Akhir: <span className="text-white font-semibold">{mov.balance_after}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <Pagination
+                currentPage={movementsPage}
+                totalItems={movements.length}
+                pageSize={movementsPageSize}
+                onPageChange={setMovementsPage}
+                itemLabel="mutasi stok"
+              />
             </div>
           )}
 

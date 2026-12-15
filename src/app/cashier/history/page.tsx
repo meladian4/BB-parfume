@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
+import { Pagination } from '@/components/ui/Pagination';
 import { formatIDR, formatDateTimeJakarta, formatProductUnit } from '@/lib/formatters';
 import { Sale, UserProfile, Store, PaymentMethod, SaleStatus } from '@/types/domain';
 import {
@@ -64,6 +65,8 @@ export default function CashierHistoryPage() {
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<'ALL' | PaymentMethod>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | SaleStatus>('ALL');
   const [selectedStoreId, setSelectedStoreId] = useState<string>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   // Modals
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
@@ -277,6 +280,26 @@ export default function CashierHistoryPage() {
 
   // Aggregate stats from filtered list
   const validSales = filteredSales.filter((s) => s.sale_status !== 'VOIDED');
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    search,
+    datePreset,
+    customStartDate,
+    customEndDate,
+    sortBy,
+    tierFilter,
+    paymentMethodFilter,
+    statusFilter,
+    selectedStoreId,
+    pageSize,
+  ]);
+
+  const paginatedSales = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredSales.slice(start, start + pageSize);
+  }, [filteredSales, currentPage, pageSize]);
   const totalOmzet = validSales.reduce((sum, s) => sum + s.final_amount, 0);
 
   const totalCash = validSales
@@ -811,7 +834,7 @@ export default function CashierHistoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1E293B]/60">
-                  {filteredSales.map((s) => {
+                  {paginatedSales.map((s) => {
                     const itemCount = s.items?.reduce((a, b) => a + b.quantity, 0) || 0;
                     const paymentMethod = s.payments?.[0]?.payment_method || 'CASH';
                     const isVoided = s.sale_status === 'VOIDED';
@@ -989,6 +1012,18 @@ export default function CashierHistoryPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              currentPage={currentPage}
+              totalItems={filteredSales.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              pageSizeOptions={[25, 50, 100]}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              itemLabel="nota"
+            />
           </Card>
         </main>
       </div>

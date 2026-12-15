@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Pagination } from '@/components/ui/Pagination';
 import { formatDateTimeJakarta } from '@/lib/formatters';
 import { AuditLog } from '@/types/domain';
 import {
@@ -23,6 +24,8 @@ export default function SuperAdminAuditLogPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedAction, setSelectedAction] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   const fetchLogs = async () => {
     try {
@@ -106,6 +109,15 @@ export default function SuperAdminAuditLogPage() {
     const matchAction = selectedAction ? l.action === selectedAction : true;
     return matchSearch && matchAction;
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedAction, pageSize]);
+
+  const paginatedLogs = filteredLogs.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   return (
     <div className="space-y-6">
@@ -227,7 +239,7 @@ export default function SuperAdminAuditLogPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-800/60 font-mono text-xs">
-              {filteredLogs.map((log) => (
+              {paginatedLogs.map((log) => (
                 <tr key={log.id} className="hover:bg-neutral-800/30 transition-colors">
                   <td className="py-3 px-4 text-neutral-400 whitespace-nowrap">
                     {formatDateTimeJakarta(log.created_at)}
@@ -247,6 +259,18 @@ export default function SuperAdminAuditLogPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={filteredLogs.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          pageSizeOptions={[25, 50, 100]}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          itemLabel="event"
+        />
       </Card>
     </div>
   );

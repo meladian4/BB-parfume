@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { Pagination } from '@/components/ui/Pagination';
 import { formatIDR, formatDateTimeJakarta, formatProductUnit } from '@/lib/formatters';
 import {
   Boxes,
@@ -48,6 +49,8 @@ function InventoryPageContent() {
   const [activeItemForMovement, setActiveItemForMovement] = useState<InventoryBalance | null>(null);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [movementsPage, setMovementsPage] = useState(1);
+  const movementsPageSize = 25;
 
   // Modal Penyesuaian Stok (Adjustment)
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
@@ -99,6 +102,7 @@ function InventoryPageContent() {
   // Buka Kartu Stok Modal
   const openMovements = async (item: InventoryBalance) => {
     setActiveItemForMovement(item);
+    setMovementsPage(1);
     setIsMovementModalOpen(true);
     setLoadingMovements(true);
     try {
@@ -466,7 +470,9 @@ function InventoryPageContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 text-slate-300">
-                    {movements.map((mov) => {
+                    {movements
+                      .slice((movementsPage - 1) * movementsPageSize, movementsPage * movementsPageSize)
+                      .map((mov) => {
                       const isPositive = mov.quantity_delta > 0;
                       return (
                         <tr key={mov.id} className="hover:bg-slate-800/40">
@@ -496,6 +502,15 @@ function InventoryPageContent() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {!loadingMovements && movements.length > 0 && (
+              <Pagination
+                currentPage={movementsPage}
+                totalItems={movements.length}
+                pageSize={movementsPageSize}
+                onPageChange={setMovementsPage}
+                itemLabel="mutasi stok"
+              />
             )}
           </div>
 
