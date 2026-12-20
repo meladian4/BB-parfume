@@ -35,10 +35,22 @@ import {
   Calendar,
 } from 'lucide-react';
 
+function getCurrentWibDate() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+}
+
 function getCurrentWibMonth() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
-    .format(new Date())
-    .slice(0, 7);
+  return getCurrentWibDate().slice(0, 7);
+}
+
+function getDateLabel(ymd: string) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 function getMonthBounds(ym: string) {
@@ -77,7 +89,9 @@ export default function SuperAdminDashboard() {
   const [centralExpensesCount, setCentralExpensesCount] = useState<number>(0);
   const [pendingTransfersCount, setPendingTransfersCount] = useState<number>(0);
   const [pendingPurchasesCount, setPendingPurchasesCount] = useState<number>(0);
+  const [periodMode, setPeriodMode] = useState<'MONTH' | 'DAY'>('MONTH');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentWibMonth());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentWibDate());
   const [loading, setLoading] = useState(true);
 
   // Layar 2: Modal Detail Toko
@@ -88,10 +102,13 @@ export default function SuperAdminDashboard() {
   const [detailPeriod, setDetailPeriod] = useState<'ALL' | 'TODAY' | 'MONTH'>('ALL');
   const [detailSearch, setDetailSearch] = useState('');
 
-  const loadData = async (monthYm = selectedMonth) => {
+  const loadData = async (mode = periodMode, monthYm = selectedMonth, dayYmd = selectedDate) => {
     try {
       setLoading(true);
-      const { startDate, endDate } = getMonthBounds(monthYm);
+      const { startDate, endDate } =
+        mode === 'DAY'
+          ? { startDate: dayYmd, endDate: dayYmd }
+          : getMonthBounds(monthYm);
       const rangeQuery = `startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
 
       const [sRes, pRes, uRes, repRes, trRes, poRes, stSumRes, depRes] = await Promise.all([
@@ -132,8 +149,8 @@ export default function SuperAdminDashboard() {
   };
 
   useEffect(() => {
-    loadData(selectedMonth);
-  }, [selectedMonth]);
+    loadData(periodMode, selectedMonth, selectedDate);
+  }, [periodMode, selectedMonth, selectedDate]);
 
   const fetchStoreDetail = async (storeId: string, period = detailPeriod) => {
     try {
@@ -174,12 +191,15 @@ export default function SuperAdminDashboard() {
     }
   };
 
-  const monthBounds = getMonthBounds(selectedMonth);
+  const activeBounds =
+    periodMode === 'DAY'
+      ? { startDate: selectedDate, endDate: selectedDate, label: getDateLabel(selectedDate) }
+      : getMonthBounds(selectedMonth);
   const retailStores = stores.filter((s) => s.type === 'STORE');
   const approvedDeposits = deposits.filter((d) => {
     if (d.status !== 'APPROVED') return false;
     const dDate = toWibDateKey(d.approved_at || d.created_at);
-    return dDate >= monthBounds.startDate && dDate <= monthBounds.endDate;
+    return dDate >= activeBounds.startDate && dDate <= activeBounds.endDate;
   });
   const pendingDepositsCount = deposits.filter((d) => d.status === 'PENDING').length;
   const totalApprovedDeposits = approvedDeposits.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
@@ -209,18 +229,56 @@ export default function SuperAdminDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center bg-[#090D16] border border-slate-800 rounded-lg p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('MONTH')}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                periodMode === 'MONTH'
+                  ? 'bg-[#D4AF37] text-black'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Bulanan
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('DAY')}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                periodMode === 'DAY'
+                  ? 'bg-[#D4AF37] text-black'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Harian
+            </button>
+          </div>
           <div className="flex items-center gap-2 bg-[#090D16] border border-[#D4AF37]/40 hover:border-[#D4AF37] transition-colors rounded-lg px-3 py-1.5 text-xs">
             <Calendar className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span className="text-slate-400 hidden sm:inline">Periode Bulan:</span>
-            <input
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => {
-                if (e.target.value) setSelectedMonth(e.target.value);
-              }}
-              style={{ colorScheme: "dark" }}
-              className="bg-transparent text-[#E5C365] font-bold focus:outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-            />
+            <span className="text-slate-400 hidden sm:inline">
+              {periodMode === 'DAY' ? 'Tanggal:' : 'Periode Bulan:'}
+            </span>
+            {periodMode === 'DAY' ? (
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedDate(e.target.value);
+                }}
+                style={{ colorScheme: "dark" }}
+                className="bg-transparent text-[#E5C365] font-bold focus:outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+              />
+            ) : (
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedMonth(e.target.value);
+                }}
+                style={{ colorScheme: "dark" }}
+                className="bg-transparent text-[#E5C365] font-bold focus:outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+              />
+            )}
           </div>
           <Link href="/superadmin/reports">
             <Button variant="primary" size="sm" className="bg-[#D4AF37] text-black font-semibold">
@@ -320,7 +378,7 @@ export default function SuperAdminDashboard() {
             <span className="text-xl font-bold text-white">{formatIDR(report?.total_net_sales || 0)}</span>
           </div>
           <div className="text-[11px] text-slate-400 mt-1">
-            {report?.total_transactions || 0} transaksi kasir ({monthBounds.label})
+            {report?.total_transactions || 0} transaksi kasir ({activeBounds.label})
           </div>
         </Card>
 
@@ -372,7 +430,7 @@ export default function SuperAdminDashboard() {
           <Card bordered className="bg-[#0F172A]/90 p-5 border-emerald-500/35 hover:border-emerald-400/60 transition h-full">
             <div className="flex items-center justify-between">
               <span className="text-xs text-slate-300 font-semibold flex items-center gap-2">
-                <span>Total Setoran Berhasil Diterima ({monthBounds.label})</span>
+                <span>Total Setoran Berhasil Diterima ({activeBounds.label})</span>
                 {pendingDepositsCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
                     {pendingDepositsCount} Menunggu
@@ -445,7 +503,7 @@ export default function SuperAdminDashboard() {
             </p>
           </div>
           <Badge variant="gold" size="sm">
-            Periode: {monthBounds.label} • {retailStores.length} Cabang Aktif
+            Periode: {activeBounds.label} • {retailStores.length} Cabang Aktif
           </Badge>
         </div>
 
