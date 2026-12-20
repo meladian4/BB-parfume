@@ -224,13 +224,11 @@ export default function SuperAdminDashboard() {
     setKpiLoading(true);
     try {
       if (type === 'SALES' || type === 'PROFIT') {
-        const res = await fetch('/api/pos/sales').then((r) => r.json());
+        const res = await fetch(
+          `/api/pos/sales?startDate=${encodeURIComponent(activeBounds.startDate)}&endDate=${encodeURIComponent(activeBounds.endDate)}`
+        ).then((r) => r.json());
         const list: Sale[] = Array.isArray(res?.sales) ? res.sales : [];
-        const filtered = list.filter((s) => {
-          if (s.sale_status === 'VOIDED') return false;
-          const d = toWibDateKey(s.created_at);
-          return d >= activeBounds.startDate && d <= activeBounds.endDate;
-        });
+        const filtered = list.filter((s) => s.sale_status !== 'VOIDED');
         setKpiSales(filtered);
       } else if (type === 'EXPENSES') {
         const res = await fetch(

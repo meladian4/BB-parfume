@@ -48,6 +48,8 @@ function SuperAdminInventoryContent() {
   const [selectedStoreId, setSelectedStoreId] = useState<string>(initialStoreId);
   const [stockFilter, setStockFilter] = useState<StockFilterSort>('ALL');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(true);
 
   // Modal Kartu Stok (Read-Only Movement Ledger)
@@ -124,6 +126,10 @@ function SuperAdminInventoryContent() {
       if (stockFilter === 'DESC') return b.quantity - a.quantity;
       return 0;
     });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedStoreId, stockFilter, search, pageSize]);
 
   const stats = {
     total: balances.length,
@@ -377,7 +383,9 @@ function SuperAdminInventoryContent() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800 text-slate-300">
-                      {filteredBalances.map((item) => {
+                      {filteredBalances
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .map((item) => {
                         const minAlert = item.product?.min_stock_alert || 5;
                         const state = getBufferState(item);
 
@@ -452,6 +460,20 @@ function SuperAdminInventoryContent() {
                     </tbody>
                   </table>
                 </div>
+              )}
+              {!loading && filteredBalances.length > 0 && (
+                <Pagination
+                  currentPage={currentPage}
+                  totalItems={filteredBalances.length}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  pageSizeOptions={[25, 50, 100]}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setCurrentPage(1);
+                  }}
+                  itemLabel="catatan stok"
+                />
               )}
             </CardContent>
           </Card>

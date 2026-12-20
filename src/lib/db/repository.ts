@@ -1466,10 +1466,12 @@ export const repository = {
     if (storeId) {
       list = list.filter((b) => b.store_id === storeId);
     }
+    const productMap = new Map(globalState.products.map((p) => [p.id, p]));
+    const storeMap = new Map(globalState.stores.map((s) => [s.id, s]));
     return list.map((b) => ({
       ...b,
-      product: globalState.products.find((p) => p.id === b.product_id),
-      store: globalState.stores.find((s) => s.id === b.store_id),
+      product: productMap.get(b.product_id),
+      store: storeMap.get(b.store_id),
     }));
   },
 
@@ -1606,10 +1608,12 @@ export const repository = {
       list = list.filter((m) => m.movement_type === filters.movementType);
     }
     const sliced = filters?.limit && filters.limit > 0 ? list.slice(0, filters.limit) : list;
+    const productMap = new Map(globalState.products.map((p) => [p.id, p]));
+    const storeMap = new Map(globalState.stores.map((s) => [s.id, s]));
     return sliced.map((m) => ({
       ...m,
-      product: globalState.products.find((p) => p.id === m.product_id),
-      store: globalState.stores.find((s) => s.id === m.store_id),
+      product: productMap.get(m.product_id),
+      store: storeMap.get(m.store_id),
     }));
   },
 
@@ -3984,40 +3988,63 @@ export const repository = {
   async getSales(options?: {
     store_id?: string;
     cashier_id?: string;
+    startDate?: string;
+    endDate?: string;
     limit?: number;
   }): Promise<Sale[]> {
-    let list = [...globalState.sales];
+    let list = globalState.sales;
     if (options?.store_id) {
       list = list.filter((s) => s.store_id === options.store_id);
     }
     if (options?.cashier_id) {
       list = list.filter((s) => s.cashier_id === options.cashier_id);
     }
+    if (options?.startDate || options?.endDate) {
+      const wibFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
+      list = list.filter((s) => {
+        const d = wibFormatter.format(new Date(s.created_at));
+        if (options.startDate && d < options.startDate) return false;
+        if (options.endDate && d > options.endDate) return false;
+        return true;
+      });
+    }
     if (options?.limit) {
       list = list.slice(0, options.limit);
     }
 
-    return list.map((sale) => {
-      const items = globalState.saleItems
-        .filter((it) => it.sale_id === sale.id)
-        .map((it) => ({
-          ...it,
-          product: globalState.products.find((p) => p.id === it.product_id),
-        }));
+    const saleIdSet = new Set(list.map((s) => s.id));
+    const productMap = new Map(globalState.products.map((p) => [p.id, p]));
+    const storeMap = new Map(globalState.stores.map((st) => [st.id, st]));
+    const profileMap = new Map(globalState.profiles.map((p) => [p.id, p]));
+    const memberMap = new Map(globalState.members.map((m) => [m.id, m]));
 
-      const payments = globalState.payments.filter((p) => p.sale_id === sale.id);
+    const itemsBySaleId = new Map<string, typeof globalState.saleItems>();
+    for (const it of globalState.saleItems) {
+      if (!saleIdSet.has(it.sale_id)) continue;
+      const arr = itemsBySaleId.get(it.sale_id);
+      const enriched = { ...it, product: productMap.get(it.product_id) };
+      if (arr) arr.push(enriched);
+      else itemsBySaleId.set(it.sale_id, [enriched]);
+    }
 
-      return {
-        ...sale,
-        store: globalState.stores.find((st) => st.id === sale.store_id),
-        cashier: globalState.profiles.find((p) => p.id === sale.cashier_id),
-        member: sale.member_id ? globalState.members.find((m) => m.id === sale.member_id) : null,
-        void_requested_cashier: sale.void_requested_by ? globalState.profiles.find((p) => p.id === sale.void_requested_by) : null,
-        void_approved_admin: sale.void_approved_by ? globalState.profiles.find((p) => p.id === sale.void_approved_by) : null,
-        items,
-        payments,
-      };
-    });
+    const paymentsBySaleId = new Map<string, typeof globalState.payments>();
+    for (const p of globalState.payments) {
+      if (!saleIdSet.has(p.sale_id)) continue;
+      const arr = paymentsBySaleId.get(p.sale_id);
+      if (arr) arr.push(p);
+      else paymentsBySaleId.set(p.sale_id, [p]);
+    }
+
+    return list.map((sale) => ({
+      ...sale,
+      store: storeMap.get(sale.store_id),
+      cashier: profileMap.get(sale.cashier_id),
+      member: sale.member_id ? memberMap.get(sale.member_id) || null : null,
+      void_requested_cashier: sale.void_requested_by ? profileMap.get(sale.void_requested_by) || null : null,
+      void_approved_admin: sale.void_approved_by ? profileMap.get(sale.void_approved_by) || null : null,
+      items: itemsBySaleId.get(sale.id) || [],
+      payments: paymentsBySaleId.get(sale.id) || [],
+    }));
   },
 
   async getSaleById(id: string): Promise<Sale | null> {
