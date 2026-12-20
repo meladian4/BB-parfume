@@ -1,12 +1,23 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Store, Product, UserProfile, FinancialReportSummary, StoreTransactionSummary, CashDeposit } from '@/types/domain';
+import {
+  Store,
+  Product,
+  UserProfile,
+  FinancialReportSummary,
+  StoreTransactionSummary,
+  CashDeposit,
+  Sale,
+  Expense,
+  InventoryBalance,
+} from '@/types/domain';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
-import { formatIDR, formatDateTimeJakarta } from '@/lib/formatters';
+import { Pagination } from '@/components/ui/Pagination';
+import { formatIDR, formatDateTimeJakarta, formatProductUnit } from '@/lib/formatters';
 import Link from 'next/link';
 import { BBLogo } from '@/components/ui/BBLogo';
 import {
@@ -102,6 +113,16 @@ export default function SuperAdminDashboard() {
   const [detailPeriod, setDetailPeriod] = useState<'ALL' | 'TODAY' | 'MONTH'>('ALL');
   const [detailSearch, setDetailSearch] = useState('');
 
+  // Modal Detail KPI Cards (Penjualan, Laba, OPEX, Persediaan)
+  const [kpiModalType, setKpiModalType] = useState<'SALES' | 'PROFIT' | 'EXPENSES' | 'INVENTORY' | null>(null);
+  const [kpiLoading, setKpiLoading] = useState(false);
+  const [kpiSales, setKpiSales] = useState<Sale[]>([]);
+  const [kpiExpenses, setKpiExpenses] = useState<Expense[]>([]);
+  const [kpiBalances, setKpiBalances] = useState<InventoryBalance[]>([]);
+  const [kpiSearch, setKpiSearch] = useState('');
+  const [kpiPage, setKpiPage] = useState(1);
+  const kpiPageSize = 25;
+
   const loadData = async (mode = periodMode, monthYm = selectedMonth, dayYmd = selectedDate) => {
     try {
       setLoading(true);
@@ -195,6 +216,44 @@ export default function SuperAdminDashboard() {
     periodMode === 'DAY'
       ? { startDate: selectedDate, endDate: selectedDate, label: getDateLabel(selectedDate) }
       : getMonthBounds(selectedMonth);
+
+  const openKpiModal = async (type: 'SALES' | 'PROFIT' | 'EXPENSES' | 'INVENTORY') => {
+    setKpiModalType(type);
+    setKpiSearch('');
+    setKpiPage(1);
+    setKpiLoading(true);
+    try {
+      if (type === 'SALES' || type === 'PROFIT') {
+        const res = await fetch('/api/pos/sales').then((r) => r.json());
+        const list: Sale[] = Array.isArray(res?.sales) ? res.sales : [];
+        const filtered = list.filter((s) => {
+          if (s.sale_status === 'VOIDED') return false;
+          const d = toWibDateKey(s.created_at);
+          return d >= activeBounds.startDate && d <= activeBounds.endDate;
+        });
+        setKpiSales(filtered);
+      } else if (type === 'EXPENSES') {
+        const res = await fetch(
+          `/api/expenses?startDate=${encodeURIComponent(activeBounds.startDate)}&endDate=${encodeURIComponent(activeBounds.endDate)}`
+        ).then((r) => r.json());
+        const list: Expense[] = Array.isArray(res?.expenses) ? res.expenses : [];
+        setKpiExpenses(list);
+      } else if (type === 'INVENTORY') {
+        const res = await fetch('/api/inventory').then((r) => r.json());
+        const list: InventoryBalance[] = Array.isArray(res?.data) ? res.data : [];
+        list.sort(
+          (a, b) =>
+            (b.quantity || 0) * (b.moving_avg_cost || 0) -
+            (a.quantity || 0) * (a.moving_avg_cost || 0)
+        );
+        setKpiBalances(list);
+      }
+    } catch (err) {
+      console.error('Failed to load KPI detail:', err);
+    } finally {
+      setKpiLoading(false);
+    }
+  };
   const retailStores = stores.filter((s) => s.type === 'STORE');
   const approvedDeposits = deposits.filter((d) => {
     if (d.status !== 'APPROVED') return false;
@@ -367,7 +426,11 @@ export default function SuperAdminDashboard() {
 
       {/* Financial Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card bordered className="bg-[#0F172A]/90 p-5 border-emerald-900/30">
+        <Card
+          bordered
+          onClick={() => openKpiModal('SALES')}
+          className="bg-[#0F172A]/90 p-5 border-emerald-900/30 hover:border-emerald-400/60 cursor-pointer transition-all group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400 font-medium">Penjualan Bersih (Net)</span>
             <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
@@ -377,12 +440,17 @@ export default function SuperAdminDashboard() {
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-xl font-bold text-white">{formatIDR(report?.total_net_sales || 0)}</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {report?.total_transactions || 0} transaksi kasir ({activeBounds.label})
+          <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between gap-1">
+            <span>{report?.total_transactions || 0} transaksi kasir ({activeBounds.label})</span>
+            <span className="text-emerald-400 opacity-75 group-hover:opacity-100">Detail &rarr;</span>
           </div>
         </Card>
 
-        <Card bordered className="bg-[#0F172A]/90 p-5 border-[#D4AF37]/30">
+        <Card
+          bordered
+          onClick={() => openKpiModal('PROFIT')}
+          className="bg-[#0F172A]/90 p-5 border-[#D4AF37]/30 hover:border-[#D4AF37]/70 cursor-pointer transition-all group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400 font-medium">Laba Kotor (Gross Profit)</span>
             <div className="w-8 h-8 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center">
@@ -392,12 +460,17 @@ export default function SuperAdminDashboard() {
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-xl font-bold text-[#D4AF37]">{formatIDR(report?.gross_profit || 0)}</span>
           </div>
-          <div className="text-[11px] text-emerald-400 mt-1">
-            Margin: {report?.gross_profit_margin_pct || 0}%
+          <div className="text-[11px] text-emerald-400 mt-1 flex items-center justify-between gap-1">
+            <span>Margin: {report?.gross_profit_margin_pct || 0}%</span>
+            <span className="text-[#D4AF37] opacity-75 group-hover:opacity-100">Detail &rarr;</span>
           </div>
         </Card>
 
-        <Card bordered className="bg-[#0F172A]/90 p-5 border-red-900/30">
+        <Card
+          bordered
+          onClick={() => openKpiModal('EXPENSES')}
+          className="bg-[#0F172A]/90 p-5 border-red-900/30 hover:border-red-400/60 cursor-pointer transition-all group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400 font-medium">Biaya Operasional (OPEX)</span>
             <div className="w-8 h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center">
@@ -407,10 +480,17 @@ export default function SuperAdminDashboard() {
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-xl font-bold text-red-400">{formatIDR(report?.total_expenses || 0)}</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Gaji, sewa, listrik, kemasan</div>
+          <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between gap-1">
+            <span>Gaji, sewa, listrik, kemasan</span>
+            <span className="text-red-400 opacity-75 group-hover:opacity-100">Detail &rarr;</span>
+          </div>
         </Card>
 
-        <Card bordered className="bg-[#0F172A]/90 p-5 border-blue-900/30">
+        <Card
+          bordered
+          onClick={() => openKpiModal('INVENTORY')}
+          className="bg-[#0F172A]/90 p-5 border-blue-900/30 hover:border-blue-400/60 cursor-pointer transition-all group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400 font-medium">Nilai Persediaan Fisik</span>
             <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center">
@@ -420,7 +500,10 @@ export default function SuperAdminDashboard() {
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-xl font-bold text-blue-300">{formatIDR(report?.total_inventory_value || 0)}</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Gudang & 3 Cabang Kendal</div>
+          <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between gap-1">
+            <span>Gudang &amp; 3 Cabang Kendal</span>
+            <span className="text-blue-400 opacity-75 group-hover:opacity-100">Detail &rarr;</span>
+          </div>
         </Card>
       </div>
 
@@ -896,6 +979,272 @@ export default function SuperAdminDashboard() {
 
           <div className="flex justify-end pt-2 border-t border-slate-800">
             <Button variant="ghost" onClick={() => setIsDetailModalOpen(false)}>
+              Tutup
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* MODAL DETAIL KPI CARDS (Penjualan, Laba Kotor, OPEX, Nilai Persediaan) */}
+      <Modal
+        isOpen={kpiModalType !== null}
+        onClose={() => setKpiModalType(null)}
+        title={
+          kpiModalType === 'SALES'
+            ? `Rincian Penjualan Bersih (${activeBounds.label})`
+            : kpiModalType === 'PROFIT'
+            ? `Rincian Laba Kotor per Nota (${activeBounds.label})`
+            : kpiModalType === 'EXPENSES'
+            ? `Rincian Biaya Operasional / OPEX (${activeBounds.label})`
+            : 'Rincian Nilai Persediaan Fisik (Live)'
+        }
+        maxWidth="2xl"
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={kpiSearch}
+              onChange={(e) => {
+                setKpiSearch(e.target.value);
+                setKpiPage(1);
+              }}
+              placeholder={
+                kpiModalType === 'EXPENSES'
+                  ? 'Cari keterangan, kategori, atau lokasi...'
+                  : kpiModalType === 'INVENTORY'
+                  ? 'Cari nama parfum, SKU, atau lokasi...'
+                  : 'Cari nomor invoice, cabang, atau produk...'
+              }
+              className="w-full bg-[#162036] border border-[#1E293B] rounded-lg pl-8 pr-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#D4AF37]"
+            />
+          </div>
+
+          {kpiLoading ? (
+            <div className="py-12 text-center text-xs text-slate-400">Memuat rincian data...</div>
+          ) : (() => {
+            const q = kpiSearch.trim().toLowerCase();
+
+            if (kpiModalType === 'SALES' || kpiModalType === 'PROFIT') {
+              const filtered = kpiSales.filter((s) => {
+                if (!q) return true;
+                return (
+                  s.invoice_number?.toLowerCase().includes(q) ||
+                  s.store?.name?.toLowerCase().includes(q) ||
+                  (s.items || []).some((it) => it.product?.name?.toLowerCase().includes(q))
+                );
+              });
+              const paged = filtered.slice((kpiPage - 1) * kpiPageSize, kpiPage * kpiPageSize);
+
+              return (
+                <div className="border border-slate-800 rounded-xl overflow-hidden bg-[#090D16]">
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#162036] text-slate-400 font-semibold uppercase text-[10px] sticky top-0 border-b border-slate-800">
+                        <tr>
+                          <th className="py-2.5 px-3">Invoice</th>
+                          <th className="py-2.5 px-3">Waktu (WIB)</th>
+                          <th className="py-2.5 px-3">Cabang</th>
+                          <th className="py-2.5 px-3">Metode</th>
+                          <th className="py-2.5 px-3 text-right">Penjualan Net</th>
+                          {kpiModalType === 'PROFIT' && (
+                            <>
+                              <th className="py-2.5 px-3 text-right">HPP</th>
+                              <th className="py-2.5 px-3 text-right">Laba Kotor</th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800 text-slate-300">
+                        {paged.map((s) => {
+                          const method = s.payments?.[0]?.payment_method || 'CASH';
+                          const cogs = (s.items || []).reduce(
+                            (sum, it) => sum + (Number(it.unit_cost) || 0) * (Number(it.quantity) || 0),
+                            0
+                          );
+                          const profit = (Number(s.final_amount) || 0) - cogs;
+                          return (
+                            <tr key={s.id} className="hover:bg-slate-800/40">
+                              <td className="py-2 px-3 font-mono font-bold text-[#E5C365] whitespace-nowrap">
+                                {s.invoice_number}
+                              </td>
+                              <td className="py-2 px-3 text-slate-400 whitespace-nowrap">
+                                {formatDateTimeJakarta(s.created_at)}
+                              </td>
+                              <td className="py-2 px-3 text-slate-200">{s.store?.name || '-'}</td>
+                              <td className="py-2 px-3">
+                                <Badge variant={method === 'CASH' ? 'emerald' : 'blue'} size="sm">
+                                  {method}
+                                </Badge>
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-white whitespace-nowrap">
+                                {formatIDR(s.final_amount)}
+                              </td>
+                              {kpiModalType === 'PROFIT' && (
+                                <>
+                                  <td className="py-2 px-3 text-right font-mono text-slate-400 whitespace-nowrap">
+                                    {formatIDR(cogs)}
+                                  </td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-[#D4AF37] whitespace-nowrap">
+                                    {formatIDR(profit)}
+                                  </td>
+                                </>
+                              )}
+                            </tr>
+                          );
+                        })}
+                        {paged.length === 0 && (
+                          <tr>
+                            <td colSpan={kpiModalType === 'PROFIT' ? 7 : 5} className="text-center py-8 text-slate-500">
+                              Tidak ada transaksi pada periode ini.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    currentPage={kpiPage}
+                    totalItems={filtered.length}
+                    pageSize={kpiPageSize}
+                    onPageChange={setKpiPage}
+                    itemLabel="nota"
+                  />
+                </div>
+              );
+            }
+
+            if (kpiModalType === 'EXPENSES') {
+              const filtered = kpiExpenses.filter((e) => {
+                if (!q) return true;
+                return (
+                  e.description?.toLowerCase().includes(q) ||
+                  e.category?.toLowerCase().includes(q) ||
+                  e.store?.name?.toLowerCase().includes(q)
+                );
+              });
+              const paged = filtered.slice((kpiPage - 1) * kpiPageSize, kpiPage * kpiPageSize);
+
+              return (
+                <div className="border border-slate-800 rounded-xl overflow-hidden bg-[#090D16]">
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#162036] text-slate-400 font-semibold uppercase text-[10px] sticky top-0 border-b border-slate-800">
+                        <tr>
+                          <th className="py-2.5 px-3">Tanggal</th>
+                          <th className="py-2.5 px-3">Lokasi</th>
+                          <th className="py-2.5 px-3">Kategori</th>
+                          <th className="py-2.5 px-3">Keterangan</th>
+                          <th className="py-2.5 px-3 text-right">Nominal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800 text-slate-300">
+                        {paged.map((exp) => (
+                          <tr key={exp.id} className="hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-mono text-slate-400 whitespace-nowrap">
+                              {exp.expense_date || toWibDateKey(exp.created_at)}
+                            </td>
+                            <td className="py-2 px-3 text-slate-200">{exp.store?.name || 'Pusat'}</td>
+                            <td className="py-2 px-3">
+                              <Badge variant="amber" size="sm">{exp.category}</Badge>
+                            </td>
+                            <td className="py-2 px-3 text-slate-300">{exp.description}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-rose-400 whitespace-nowrap">
+                              {formatIDR(exp.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                        {paged.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="text-center py-8 text-slate-500">
+                              Tidak ada biaya operasional pada periode ini.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    currentPage={kpiPage}
+                    totalItems={filtered.length}
+                    pageSize={kpiPageSize}
+                    onPageChange={setKpiPage}
+                    itemLabel="pengeluaran"
+                  />
+                </div>
+              );
+            }
+
+            // INVENTORY
+            const filtered = kpiBalances.filter((b) => {
+              if (!q) return true;
+              return (
+                b.product?.name?.toLowerCase().includes(q) ||
+                b.product?.sku?.toLowerCase().includes(q) ||
+                b.store?.name?.toLowerCase().includes(q)
+              );
+            });
+            const paged = filtered.slice((kpiPage - 1) * kpiPageSize, kpiPage * kpiPageSize);
+
+            return (
+              <div className="border border-slate-800 rounded-xl overflow-hidden bg-[#090D16]">
+                <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#162036] text-slate-400 font-semibold uppercase text-[10px] sticky top-0 border-b border-slate-800">
+                      <tr>
+                        <th className="py-2.5 px-3">Produk</th>
+                        <th className="py-2.5 px-3">Lokasi</th>
+                        <th className="py-2.5 px-3 text-right">Stok</th>
+                        <th className="py-2.5 px-3 text-right">HPP / Unit</th>
+                        <th className="py-2.5 px-3 text-right">Nilai Aset</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800 text-slate-300">
+                      {paged.map((b) => {
+                        const val = (b.quantity || 0) * (b.moving_avg_cost || 0);
+                        return (
+                          <tr key={b.id} className="hover:bg-slate-800/40">
+                            <td className="py-2 px-3">
+                              <div className="font-semibold text-white">{b.product?.name || '-'}</div>
+                              <div className="text-[10px] font-mono text-[#E5C365]">{b.product?.sku}</div>
+                            </td>
+                            <td className="py-2 px-3 text-slate-300">{b.store?.name || '-'}</td>
+                            <td className="py-2 px-3 text-right font-mono text-white whitespace-nowrap">
+                              {b.quantity} {formatProductUnit(b.product)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-slate-400 whitespace-nowrap">
+                              {formatIDR(b.moving_avg_cost)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-blue-300 whitespace-nowrap">
+                              {formatIDR(val)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {paged.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="text-center py-8 text-slate-500">
+                            Tidak ada data persediaan yang cocok.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  currentPage={kpiPage}
+                  totalItems={filtered.length}
+                  pageSize={kpiPageSize}
+                  onPageChange={setKpiPage}
+                  itemLabel="catatan stok"
+                />
+              </div>
+            );
+          })()}
+
+          <div className="flex justify-end pt-2 border-t border-slate-800">
+            <Button variant="ghost" onClick={() => setKpiModalType(null)}>
               Tutup
             </Button>
           </div>
